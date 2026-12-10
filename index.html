@@ -902,7 +902,7 @@
             auth, db, P, TZ, settingsWithDefaults, emailKey, normEmail, displayName, firstName, nicknameFor,
             zoned, dayKey, addDaysKey, keyToEpoch, weekStartKey, weekDays, fmtTime, fmtKey, fmtHHMM, fmtDur,
             fmtClockDur, fmtHours, shiftList, openShift, weekTotals, countedOut, sentLate, scheduleFor, vehicleList, isManualVan, vanHistory, hadVehicle, esc, errText,
-            vanKey, oilPlanFor, oilDue, oilSettled, oilHandoffVehicle, officeHandoff, punchForFix, officeNote, longShift, PUNCH_NOTICE, PICK_NOTICE, VEHICLE_NOTICE, OIL_NOTICE, noticeDue,
+            vanKey, oilPlanFor, oilDue, oilSettled, oilHandoffVehicle, officeHandoff, punchForFix, officeNote, longShift, PUNCH_NOTICE, PICK_NOTICE, VEHICLE_NOTICE, OIL_NOTICE, noticeDue, usualVehicle,
             AUTH_MESSAGES, DOW_SHORT, readLocation, hasCoords, reportFailedSignIn, reportRefusedSignIn, reportSignedIn
         } = core;
         const { onAuthStateChanged, signInWithEmailAndPassword, signOut } =
@@ -929,7 +929,7 @@
         let unsubs = [];
         let empLoaded = false, shiftsLoaded = false;
         let busy = false;
-        let afterPunchInPick = false;       // open the vehicle picker once the success overlay closes
+        let afterPunchInPick = false;       // open the vehicle picker (or pick their usual vehicle) once the success overlay closes
         let handoffAsked = null;            // the shift and taken vehicle the handoff oil question last opened for by itself
         let afterPunchOutOil = null;        // the shift to ask "Did you check the oil?" about once it closes
         let afterPunchOutLong = null;       // a long shift to ask "Did you forget to punch out?" about once it closes
@@ -1626,7 +1626,7 @@
         }
         function hideSuccess() {
             $("success").classList.remove("show");
-            if (afterPunchInPick) { afterPunchInPick = false; setTimeout(() => openSheet(), 250); }
+            if (afterPunchInPick) { afterPunchInPick = false; setTimeout(() => usualVehicle(emp) ? pickUsual() : openSheet(), 250); }
             const oilShift = afterPunchOutOil, longOne = afterPunchOutLong;
             afterPunchOutOil = afterPunchOutLong = null;
             const askOil = oilShift ? () => askOilAtPunchOut(oilShift) : null;
@@ -1637,6 +1637,7 @@
 
         // ---------- Vehicle picker ----------
         let sheetOpen = false, sheetReady = false, gpsUnits = [], gpsError = "", picking = null;
+        let sheetNote = "";                 // why the picker opened instead of picking their usual vehicle (shown at the top)
         const GPS_WAIT_MS = 10000; // with no signal the database never answers: say so after this long
         const SHOP = Symbol("shop"); // picking the Shop tile
         // Working in the shop, not driving (the Shop tile in the vehicle picker)
@@ -1686,8 +1687,16 @@
                 esc($("swapBtnText").textContent) + ' later.</p><button type="button" class="chip-btn" id="sheetRetry">Try again</button>';
         }
 
+        // Opens the picker with a line at the top saying why (their usual vehicle couldn't be picked)
+        function openSheetWith(note) {
+            sheetNote = note || "";
+            openSheet();
+            if (!sheetOpen) sheetNote = "";
+        }
+
         function closeSheet(instant) {
             sheetOpen = false;
+            sheetNote = "";
             sheetReady = false;
             $("sheetBackdrop").classList.remove("show");
             const sheet = $("sheet");
@@ -1718,7 +1727,7 @@
             $("sheetSub").textContent = lost ? (lost.by ? lost.by + " took vehicle " + lost.vehicleName + ". " : "") + "Tap the vehicle you're in now, or Shop."
                 : has ? "Tap the vehicle you're in now, or Shop if you're working in the shop. If another driver has the vehicle, they'll be unassigned and asked to pick theirs."
                 : shop ? "You're working in the shop. If you're driving now, tap your vehicle."
-                : "Please choose the vehicle you're driving today, or Shop if you're working in the shop.";
+                : (sheetNote ? sheetNote + " " : "") + "Please choose the vehicle you're driving today, or Shop if you're working in the shop.";
             $("sheetSkip").textContent = has ? "Keep vehicle " + open.vehicleName : shop ? "Stay in the shop" : lost ? "Close" : "Not driving today";
         }
 
@@ -1767,7 +1776,27 @@
             if (g) pickVehicle(g, btn);
         });
 
-        async function pickVehicle(g, btn) {
+        // Usual vehicle (set by the office on Staff → Edit employee): picked for the driver at punch in, the same as
+        // tapping it, so the Vehicle Check and oil pop-ups follow. They can still tap Change vehicle. If another driver has
+        // it today, or it can't be picked (no signal, the punch not sent yet, the vehicle gone from the list), the
+        // picker opens like normal.
+        async function pickUsual() {
+            const open = current(), usual = usualVehicle(emp);
+            if (sheetOpen || picking) return;
+            if (!open || !usual || open.vehicleId || open.shop || open.pending || !online ||
+                loadPending().some(p => p.kind === "in" && p.id === open.id)) { openSheet(); return; }
+            const ok = await loadGps();
+            const g = ok && gpsUnits.find(u => u.id === usual.id);
+            const still = current();
+            if (sheetOpen || picking) return; // the driver opened the picker meanwhile
+            if (!still || still.id !== open.id || still.vehicleId || still.shop) { openSheet(); return; }
+            if (!g) { openSheetWith(ok ? "Your usual vehicle " + usual.name + " isn't on the vehicle list any more." : ""); return; }
+            const c = claims[g.id];
+            if (c && c.ek !== ek) { openSheetWith("Your usual vehicle " + g.name + " is with " + (c.nickname || c.name || "another driver") + " today."); return; }
+            pickVehicle(g, null, true);
+        }
+
+        async function pickVehicle(g, btn, usual) {
             const open = current();
             if (!open) return;
             const lost = lostVan(open);
@@ -1778,7 +1807,7 @@
             if (holder && !confirm("Vehicle " + g.name + " is assigned to " + holderName + ". Take it?\n\n" + holderName +
                 " will be unassigned and asked to pick the vehicle they're in.")) return;
             picking = g.id;
-            btn.classList.add("picking");
+            if (btn) btn.classList.add("picking");
             $("sheetMsg").textContent = "";
             const where = readLocation();
             const nick = nicknameFor(emp, user.email);
@@ -1800,6 +1829,7 @@
                 });
                 if (!res.committed) {
                     picking = null;
+                    if (usual) { openSheetWith("Someone else just took your usual vehicle " + g.name + "."); return; }
                     renderSheet();
                     const el = $("gpsGrid").querySelector('[data-gps="' + CSS.escape(g.id) + '"]');
                     if (el) { el.classList.add("flash-taken"); }
@@ -1819,14 +1849,16 @@
                 }
                 picking = null;
                 closeSheet();
-                const msg = (prevId || lost ? "Vehicle swap done. " : "") + "You are driving vehicle " + g.name + (holder ? ". " + holderName + " has been unassigned." : "");
+                const msg = usual ? "Your usual vehicle " + g.name + " is picked for you. In another one? Tap Change vehicle."
+                    : (prevId || lost ? "Vehicle swap done. " : "") + "You are driving vehicle " + g.name + (holder ? ". " + holderName + " has been unassigned." : "");
                 if (nickOk) toast(msg);
                 else toast(msg + " Its RouteWatcher name couldn't be updated, so tell your administrator.", true);
                 // van check: anything wrong with it? (not for a vehicle another driver had today: they had the check)
-                const next = takenOver ? () => remindOil(true) : () => openVanCheck(g.id, g.name, true);
+                const next = takenOver ? () => remindOil(true) : () => openVanCheck(g.id, g.name, true, usual);
                 setTimeout(askHandoff ? () => askOilAtHandoff(open.id, handedOff, next) : next, 450);
             } catch (err) {
                 picking = null;
+                if (usual) { openSheetWith("Couldn't pick your usual vehicle " + g.name + " (" + errText(err) + ")."); return; }
                 renderSheet();
                 $("sheetMsg").textContent = "Couldn't take vehicle " + g.name + ": " + errText(err);
             }
@@ -2010,10 +2042,12 @@
 
         // Vehicle Check: after picking a vehicle (and from the link under the vehicle), the driver can report what's wrong
         // with it. After a pick, the oil check reminder comes next.
-        function openVanCheck(vehicleId, vehicleName, afterPick) {
+        // usual: their usual vehicle was just picked for them at punch in, so say so first
+        function openVanCheck(vehicleId, vehicleName, afterPick, usual) {
             openForm({
                 title: "Vehicle Check · " + vehicleName,
-                sub: afterPick ? "Anything wrong with this vehicle that needs attention? If it's all good, tap All good."
+                sub: afterPick ? (usual ? "Your usual vehicle " + vehicleName + " is picked for you. In another one? Tap Change vehicle after this. " : "") +
+                    "Anything wrong with this vehicle that needs attention? If it's all good, tap All good."
                     : "What's wrong with this vehicle? The office sees your report.",
                 body: '<label class="field-label" for="vcText">What needs attention</label>' +
                     '<textarea class="input textarea" id="vcText" maxlength="1000" placeholder="e.g. Signal light out, door latch broken etc"></textarea>',

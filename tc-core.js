@@ -99,6 +99,13 @@ export function noticeDue(emp, acks, id) {
     return !!(emp && emp.notices && emp.notices[id] === true) && !(acks && typeof acks[id] === "number");
 }
 
+// A driver's usual vehicle (Staff → Edit employee): picked for them every time they punch in while its switch is on.
+// employees/{ek}/usualVehicle = { on, id, name }. Turned off, the vehicle is kept, so turning it on again remembers it.
+export function usualVehicle(emp) {
+    const u = emp && emp.usualVehicle;
+    return u && u.on === true && typeof u.id === "string" && u.id ? { id: u.id, name: String(u.name || "").trim() || u.id } : null;
+}
+
 export const PAY_WEEK_START = 5; // pay weeks always run Friday to Thursday (payday is Friday)
 export const DEFAULT_SETTINGS = { reminderMinutes: 10, weekStart: PAY_WEEK_START, shopRadius: 500, longShiftHours: 14 };
 export const LONG_SHIFT_MIN_HOURS = 4, LONG_SHIFT_MAX_HOURS = 24;

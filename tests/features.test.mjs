@@ -11,7 +11,7 @@ const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url
 const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tc-')), 'core.mjs');
 fs.writeFileSync(tmp, 'const initializeApp=()=>({}),getAuth=()=>({}),initializeAuth=()=>({}),indexedDBLocalPersistence={},browserLocalPersistence={},browserSessionPersistence={},getDatabase=()=>({});const firebaseConfig={};\n' + src);
 const { vanTime, sentLate, farFromShop, farFromPlace, punchPlace, cleanSpots, shopShift, distanceM, oilState, hadVehicle, settingsWithDefaults, rangeDays, keyToEpoch, vehicleList, vanKey, isManualVan,
-  cleanOilPlan, oilPlanFor, oilNextDue, oilDue, oilSettled, oilHandoffVehicle, officeHandoff, punchForFix, fixAskedFor, officeNote, overlapping, countedOut, shiftMs, weekTotals, weekDays, noticeDue, PUNCH_NOTICE, PICK_NOTICE, VEHICLE_NOTICE, OIL_NOTICE, P } = await import(pathToFileURL(tmp).href);
+  cleanOilPlan, oilPlanFor, oilNextDue, oilDue, oilSettled, oilHandoffVehicle, officeHandoff, punchForFix, fixAskedFor, officeNote, overlapping, countedOut, shiftMs, weekTotals, weekDays, noticeDue, usualVehicle, PUNCH_NOTICE, PICK_NOTICE, VEHICLE_NOTICE, OIL_NOTICE, P } = await import(pathToFileURL(tmp).href);
 const H = 3600000, M = 60000;
 const t0 = keyToEpoch('2026-10-12', '08:00');
 
@@ -348,4 +348,14 @@ test('office changes: the driver only sees ones they asked for', () => {
   // A request marked done for a punch the office never changed: still nothing to show
   assert.strictEqual(officeNote(s, reqs), '');
   assert.strictEqual(fixAskedFor(null, reqs), null);
+});
+
+test('usual vehicle: picked at punch in only while its switch is on', () => {
+  assert.deepStrictEqual(usualVehicle({ usualVehicle: { on: true, id: 'g12', name: '12' } }), { id: 'g12', name: '12' });
+  assert.deepStrictEqual(usualVehicle({ usualVehicle: { on: true, id: 'van_1', name: '' } }), { id: 'van_1', name: 'van_1' });
+  assert.strictEqual(usualVehicle({ usualVehicle: { on: false, id: 'g12', name: '12' } }), null);   // off keeps the vehicle, but nothing is picked
+  assert.strictEqual(usualVehicle({ usualVehicle: { on: true, id: '', name: '12' } }), null);
+  assert.strictEqual(usualVehicle({ usualVehicle: { on: 'yes', id: 'g12' } }), null);
+  assert.strictEqual(usualVehicle({ name: 'Matt' }), null);
+  assert.strictEqual(usualVehicle(null), null);
 });
