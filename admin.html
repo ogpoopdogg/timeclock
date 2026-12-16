@@ -170,6 +170,10 @@
             transition: box-shadow 0.3s;
         }
         .person:hover { box-shadow: inset 0 0 0 1px var(--shoulder); }
+        /* Tapping a card opens that person's timesheet on that day */
+        .person[data-open-sheet] { cursor: pointer; }
+        .person[data-open-sheet]:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+        .person[data-open-sheet]:active { transform: scale(0.99); }
         .person.in { box-shadow: inset 0 0 0 1px rgba(53, 208, 127, 0.35); }
         .person.late { box-shadow: inset 0 0 0 1px rgba(255, 107, 94, 0.5); }
         .person.in::after {
@@ -282,6 +286,9 @@
         .shift:hover { background: rgba(255, 255, 255, 0.02); }
         .shift.flash { animation: rowFlash 1.6s var(--ease-out); }
         @keyframes rowFlash { 0% { background: rgba(255, 204, 0, 0.22); } 100% { background: transparent; } }
+        /* The day opened from the live board: its shifts and its box in the day strip stay lit until you go elsewhere */
+        .shift.picked-day { box-shadow: inset 3px 0 0 var(--yellow); }
+        .day-cell.picked-day { box-shadow: inset 0 -3px 0 var(--yellow); background: rgba(255, 204, 0, 0.1); }
         .shift-date { font-family: var(--font-display); font-weight: 700; font-size: 1.05rem; }
         .shift-hrs { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; line-height: 1.1; margin-top: 6px; }
         .shift-hrs small { font-size: 0.85rem; font-weight: 600; color: var(--muted); margin-left: 2px; }
@@ -1193,6 +1200,7 @@
         let requestsAll = {}; // the Inbox: punch fixes (vehicle problems and oil checks are in Garage)
         let auditLimit = 30, auditFilter = "all", auditUnsub = null, showRemoved = false;
         let viewWeek = null, rangeStart = null;
+        let pickedDay = null; // the day opened from the live board ({ ek, day, scroll }): lit while Timesheets shows that person and week
         let unsubs = [], shiftUnsubs = {};
         let activeTab = "live";
 
@@ -1352,6 +1360,7 @@
         }
         function selectTab(name) {
             activeTab = name;
+            if (name !== "sheets") pickedDay = null; // going to another tab ends the lit day
             tabs.forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
             ["live", "inbox", "sheets", "people", "vehicles", "reports", "settings"].forEach(p => { $("panel-" + p).hidden = p !== name; });
             moveInk();
@@ -1495,7 +1504,9 @@
                     detail = "No shift scheduled";
                     foot = '<span class="tag off">Off</span>';
                 }
-                return '<article class="person ' + cls + '" style="--i:' + i + '">' +
+                // The day to open: the day their open shift started (it can be yesterday for a night shift), else today
+                const sheetDay = st.kind === "in" ? dayKey(st.open.in) : today;
+                return '<article class="person ' + cls + '" style="--i:' + i + '" tabindex="0" data-open-sheet="' + esc(e.ek) + '" data-day="' + esc(sheetDay) + '" title="Open ' + esc(name) + "'s timesheet for " + esc(fmtKey(sheetDay)) + '">' +
                     '<div class="person-top"><div class="avatar">' + esc(initials(name)) + '</div><div style="min-width:0">' +
                     '<div class="person-name">' + esc(name) + '</div><div class="person-email">' + esc(e.email) + "</div></div></div>" +
                     state + '<div class="person-detail">' + detail + "</div>" + '<div class="person-foot">' + foot +
@@ -1527,10 +1538,29 @@
                 return;
             }
             const add = e.target.closest("[data-add-for]");
-            if (add) openShiftModal(add.dataset.addFor, null);
+            if (add) { openShiftModal(add.dataset.addFor, null); return; }
             const edit = e.target.closest("[data-emp]");
-            if (edit) openEmpModal(edit.dataset.emp);
+            if (edit) { openEmpModal(edit.dataset.emp); return; }
+            if (e.target.closest("button, a, input, select, textarea")) return;
+            const card = e.target.closest("[data-open-sheet]");
+            if (card) openSheetDay(card.dataset.openSheet, card.dataset.day);
         });
+        $("board").addEventListener("keydown", e => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            const card = e.target.closest("[data-open-sheet]");
+            if (!card || e.target !== card) return; // Enter on a button inside the card does that button
+            e.preventDefault();
+            openSheetDay(card.dataset.openSheet, card.dataset.day);
+        });
+        // Live board card -> Timesheets, showing only that person, on the week of that day, scrolled to that day
+        function openSheetDay(ek, day) {
+            if (!employees[ek] || !day) return;
+            sheetEmp = ek;
+            const wk = weekStartKey(day, settings.weekStart);
+            if (wk !== viewWeek) { viewWeek = wk; syncShiftListeners(); }
+            pickedDay = { ek: ek, day: day, scroll: true };
+            selectTab("sheets");
+        }
 
         // ---------- Timesheets ----------
         // The employee buttons above the timesheets: "All employees" or one person (sheetEmp: "all" or an employee key)
@@ -1590,8 +1620,31 @@
                 if (tr) tr.classList.add("flash");
                 flashRow = null;
             }
+            markPickedDay();
         }
         let flashRow = null, sheetsThisWeek = null;
+        function markPickedDay() {
+            const box = $("sheets");
+            box.querySelectorAll(".picked-day").forEach(el => el.classList.remove("picked-day"));
+            const p = pickedDay;
+            if (!p || sheetEmp !== p.ek || weekStartKey(p.day, settings.weekStart) !== viewWeek) { pickedDay = null; return; }
+            const rows = Array.from(box.querySelectorAll(".shift[data-row]")).filter(el => {
+                const s = findShift(p.ek, el.dataset.row.slice(p.ek.length + 1));
+                return s && dayKey(s.in) === p.day;
+            });
+            rows.forEach(el => el.classList.add("picked-day"));
+            const cell = box.querySelectorAll(".day-strip .day-cell")[weekDays(viewWeek).indexOf(p.day)];
+            if (cell) cell.classList.add("picked-day");
+            if (p.scroll) {
+                // Punches can still be loading for an older week: scroll once that day's punches are drawn
+                const target = rows[0] || (shiftsByEk[p.ek] && rangeStart !== null && keyToEpoch(p.day) >= rangeStart ? cell : null);
+                if (target) {
+                    p.scroll = false;
+                    rows.forEach(el => el.classList.add("flash"));
+                    requestAnimationFrame(() => target.scrollIntoView({ block: rows[0] ? "start" : "center", behavior: "smooth" }));
+                }
+            }
+        }
 
         // ---------- Punch locations ----------
         const PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>';

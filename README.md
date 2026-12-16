@@ -213,6 +213,11 @@ open (or the next check) picks it up.
 - **Late.** If an employee is scheduled today and hasn't punched in by *start time +
   late minutes* (10 by default, **Settings → Late after**), the admin live board shows
   them as **Late**. There is no punch-in reminder on the phone (removed October 2026).
+- **Tap a person on the live board** (anywhere on their card except its buttons) to open
+  **Timesheets** for just that person, on the week of that day, scrolled to that day. The day
+  is the day their open shift started if they're on the clock (a night shift can be
+  yesterday), otherwise today. That day's punches get a yellow edge and its box in the day
+  strip is lit until you pick another person, another week or another tab.
 - **Long shifts (a forgotten punch out).** A driver who punches out after at least the
   long-shift hours (14 by default, **Settings → Long shift**, 4 to 24, the same for every
   driver) is asked *Did you forget to punch out?*. **Fix a punch** opens on a missed
