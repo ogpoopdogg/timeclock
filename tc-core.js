@@ -563,13 +563,16 @@ export function vanHistory(shift) {
 }
 
 // Time spent in each van during one shift: [{ vehicleId, vehicleName, ms }]. Built from the van history: each van
-// counts from when it was picked until the next change. An admin change made after the shift ended corrects the
-// whole shift, so its van gets all of it. Shifts with no history count the shift's van for the whole shift.
+// counts from when it was picked until the next change. An admin change made after the shift ended that SETS a van
+// corrects the whole shift, so its van gets all of it. An admin "No vehicle" made after the shift ended is not a
+// correction: it usually happened while the driver was still on the clock and the office moved the punch out back
+// later (e.g. van 10 picked 7:40, "No driver" 2:48 PM, punch out later set to 2:00 PM = van 10 from 7:40 to 2:00).
+// RouteWatcher's Driver/Vehicle Log uses the same rule. Shifts with no history count the shift's van for the whole shift.
 export function vanTime(shift, now) {
     if (!shift || typeof shift.in !== "number") return [];
     const end = typeof shift.out === "number" ? countedOut(shift) : now;
     const list = vanHistory(shift);
-    const fix = list.filter(v => v.how === "admin" && v.at >= end).pop();
+    const fix = list.filter(v => v.how === "admin" && v.at >= end && v.vehicleId).pop();
     const whole = (id, name) => id ? [{ vehicleId: id, vehicleName: name || id, ms: Math.max(0, end - shift.in) }] : [];
     if (fix) return whole(fix.vehicleId, fix.vehicleName);
     if (!list.length) return whole(shift.vehicleId, shift.vehicleName);

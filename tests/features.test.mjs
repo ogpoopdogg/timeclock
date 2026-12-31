@@ -65,6 +65,29 @@ test('hours per van: an admin change made after the shift corrects the whole shi
   assert.deepStrictEqual(vanTime(shift, 0), [{ vehicleId: 'g9', vehicleName: '9', ms: 8 * H }]);
 });
 
+test('hours per van: an admin "No vehicle" made after the punch out keeps the van that was picked', () => {
+  // Real case (2026-12-30): van 10 picked 7:40, "No driver" for van 10 at 2:48 PM while still on the clock,
+  // then the office punched them out at 6:22 PM with the out time set to 2:00 PM
+  const shift = { in: t0, out: t0 + 6 * H + 20 * M, vehicleId: 'g10', vehicleName: '10', edited: { at: t0 + 10 * H + 42 * M }, vans: {
+    a: { at: t0, how: 'pick', vehicleId: 'g10', vehicleName: '10' },
+    b: { at: t0 + 7 * H + 8 * M, how: 'admin', by: 'gil' }
+  } };
+  assert.deepStrictEqual(vanTime(shift, 0), [{ vehicleId: 'g10', vehicleName: '10', ms: 6 * H + 20 * M }]);
+  // A van set after the punch out still corrects the whole shift, even with a "No vehicle" after it
+  const fixed = { in: t0, out: t0 + 8 * H, vans: {
+    a: { at: t0, how: 'pick', vehicleId: 'g7', vehicleName: '7' },
+    b: { at: t0 + 9 * H, how: 'admin' },
+    c: { at: t0 + 30 * H, how: 'admin', vehicleId: 'g9', vehicleName: '9' }
+  } };
+  assert.deepStrictEqual(vanTime(fixed, 0), [{ vehicleId: 'g9', vehicleName: '9', ms: 8 * H }]);
+  // A "No vehicle" during the shift still ends the van's time there
+  const during = { in: t0, out: t0 + 8 * H, vans: {
+    a: { at: t0, how: 'pick', vehicleId: 'g7', vehicleName: '7' },
+    b: { at: t0 + 3 * H, how: 'admin' }
+  } };
+  assert.deepStrictEqual(vanTime(during, 0), [{ vehicleId: 'g7', vehicleName: '7', ms: 3 * H }]);
+});
+
 test('hours per van: an open shift counts up to now', () => {
   const shift = { in: t0, vans: { a: { at: t0, how: 'pick', vehicleId: 'g7', vehicleName: '7' } } };
   assert.deepStrictEqual(vanTime(shift, t0 + 2 * H), [{ vehicleId: 'g7', vehicleName: '7', ms: 2 * H }]);
